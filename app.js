@@ -13,7 +13,9 @@ const TABS = [["partidos","Partidos"],["calendario","Calendario"],["estadisticas
 const TZ = "America/Argentina/Buenos_Aires";
 const todayStr = () => new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date());
 const CAL_SLOTS = 5;
-const MAX_REC = 900 * 1024;
+const MAX_REC = 900 * 1024, MAX_RECS = 5;
+// Grabaciones de un partido (puede haber varias si se cortó y se volvió a grabar). Compatible con el formato viejo (m.rec).
+const recsOf = m => (m && m.recs && m.recs.length) ? m.recs : (m && m.rec ? [Object.assign({}, m.rec, {replayUrl: m.replayUrl || null})] : []);
 const EMPTY = () => ({club:{name:"Dark Empire"}, groups:[], leagues:[], players:[], matches:[]});
 
 const app = document.getElementById("app");
@@ -165,10 +167,10 @@ function vMatches(){
   return h;
 }
 function matchRow(m){
-  const r = res(m), open = ui.open===m.id, clickable = canWrite || r || m.rec || m.notes;
+  const r = res(m), open = ui.open===m.id, clickable = canWrite || r || recsOf(m).length || m.notes;
   let h = '<article class="match"><button class="mrow" data-act="m-open" data-id="'+esc(m.id)+'" aria-expanded="'+open+'"'+(clickable?'':' disabled')+'>'
     + '<div class="mdate"><b>'+esc(fmtDate(m.date))+'</b><span>'+esc(m.time||"Sin hora")+'</span></div>'
-    + '<div style="min-width:0"><div class="mmeta">'+lgBadge(m.league)+(m.round?' · '+esc(m.round):'')+(m.rec?' <span class="rectag" title="Tiene grabación">REC</span>':'')+'</div><div class="mrival">vs '+esc(m.rival)+'</div></div>'
+    + '<div style="min-width:0"><div class="mmeta">'+lgBadge(m.league)+(m.round?' · '+esc(m.round):'')+(recsOf(m).length?' <span class="rectag" title="Tiene grabación">REC'+(recsOf(m).length>1?' ×'+recsOf(m).length:'')+'</span>':'')+'</div><div class="mrival">vs '+esc(m.rival)+'</div></div>'
     + '<div class="mscorers">'+scorersText(m)+(res(m) && res(m)!=="DF" && m.mvp ? '<div class="mvpline"><span class="mvptag">Figura</span> '+esc(pname(m.mvp))+'</div>' : '')+'</div>'
     + scoreBadge(m)
     + '</button>';
@@ -188,12 +190,13 @@ function matchInfo(m){
       const pj = (m.lineup||[]).map(x => esc(pname(x.p))).join(", ");
       h += '<dl><dt>Goles</dt><dd>'+(list("g")||"—")+'</dd><dt>Asistencias</dt><dd>'+(list("a")||"—")+'</dd><dt>Figura</dt><dd>'+(m.mvp?esc(pname(m.mvp)):"—")+'</dd><dt>Jugaron</dt><dd>'+(pj||"—")+'</dd>'+(m.notes?'<dt>Notas</dt><dd>'+esc(m.notes)+'</dd>':'')+'</dl>';
     } else if(m.notes){ h += '<div>'+esc(m.notes)+'</div>'; }
-    const rurl = replayLink(m);
-    if(m.rec || rurl) h += '<div class="recbox">'+(rurl ? '<a class="btn small" href="'+esc(rurl)+'" target="_blank" rel="noopener">Ver replay online ↗</a>' : '')
-      + (m.rec ? '<button class="btn small'+(rurl?' ghost':'')+'" data-act="rec-dl" data-id="'+esc(m.id)+'">Descargar grabación ('+kb(m.rec.size||0)+')</button>' : '')
-      + (canWrite && m.rec && !safeUrl(m.replayUrl) && disc.thxK ? '<button class="btn small ghost" data-act="thx-up" data-id="'+esc(m.id)+'">Subir a TheHax</button>' : '')
-      + (!rurl ? '<span class="hint">Para verla, abrila en <a href="https://www.haxball.com/replay" target="_blank" rel="noopener">haxball.com/replay</a>.</span>' : '')+'</div>';
-    if(canWrite) h += '<div class="acts"><button class="btn small ghost" data-act="m-edit" data-id="'+esc(m.id)+'">'+(r?'Editar resultado':'Cargar resultado / editar')+'</button>'+(r && r!=="DF" && m.rec ? '<button class="btn small ghost" data-act="m-report" data-id="'+esc(m.id)+'">Informe</button>' : '')+'</div>';
+    const recs = recsOf(m), links = replayLinks(m), many = recs.length > 1;
+    if(recs.length) h += '<div class="recbox">'
+      + recs.map((rc,i) => (links[i] ? '<a class="btn small" href="'+esc(links[i])+'" target="_blank" rel="noopener">Ver replay'+(many?' '+(i+1):' online')+' ↗</a>' : '')).join("")
+      + recs.map((rc,i) => '<button class="btn small'+(links[i]?' ghost':'')+'" data-act="rec-dl" data-id="'+esc(m.id)+'" data-i="'+i+'">Descargar'+(many?' '+(i+1):' grabación')+' ('+kb(rc.size||0)+')</button>').join("")
+      + (canWrite && disc.thxK && recs.some(rc => !safeUrl(rc.replayUrl)) ? '<button class="btn small ghost" data-act="thx-up" data-id="'+esc(m.id)+'">Subir a TheHax</button>' : '')
+      + (!links.some(Boolean) ? '<span class="hint">Para verla, abrila en <a href="https://www.haxball.com/replay" target="_blank" rel="noopener">haxball.com/replay</a>.</span>' : '')+'</div>';
+    if(canWrite) h += '<div class="acts"><button class="btn small ghost" data-act="m-edit" data-id="'+esc(m.id)+'">'+(r?'Editar resultado':'Cargar resultado / editar')+'</button>'+(r && r!=="DF" && recsOf(m).length ? '<button class="btn small ghost" data-act="m-report" data-id="'+esc(m.id)+'">Informe</button>' : '')+'</div>';
   if(!h) h = '<div class="hint">'+(r ? 'Sin detalles cargados.' : 'Partido programado.')+'</div>';
   return h;
 }
@@ -260,12 +263,11 @@ function reportText(D, f){
   return L.join("\n").replace(/[ ]+\n/g, "\n");
 }
 async function reportModal(m){
-  if(!m.rec){ toast("Este partido no tiene grabación guardada."); return; }
+  if(!recsOf(m).length){ toast("Este partido no tiene grabación guardada."); return; }
   openModal('<div class="pview"><h2>Informe · vs '+esc(m.rival)+'</h2><div id="repbody"><div class="anbox"><b>Analizando la grabación…</b> <span id="repprog">0%</span></div></div></div>');
   let D;
   try{
-    const snap = await getDoc(doc(db,"grabaciones",m.rec.id)); if(!snap.exists()) throw new Error("No se encontró la grabación guardada.");
-    const games = await analyzeReplay(snap.data().data.toUint8Array(), {onProgress: p => { const e = document.getElementById("repprog"); if(e) e.textContent = Math.round(p*100)+"%"; }});
+    const games = await analyzeAll(await loadRecs(m), (txt) => { const e = document.getElementById("repprog"); if(e) e.textContent = txt; });
     if(!games.length) throw new Error("No encontré ningún partido jugado en esa grabación.");
     D = reportData(games);
   }catch(err){ console.error(err); const b = document.getElementById("repbody"); if(b) b.innerHTML = '<div class="hint warn">'+esc(err.message||"No se pudo analizar la grabación.")+'</div><div class="mfoot"><button type="button" class="btn" data-act="close">Cerrar</button></div>'; return; }
@@ -276,7 +278,7 @@ async function reportModal(m){
   if(!figDefault && m.mvp){ const p = P(m.mvp); if(p) figDefault = [...D.us.starters, ...Object.keys(D.us.players)].find(n => { const r = matchNick(n, [{id:p.id, name:p.name, aliases:p.aliases||[]}]); return r && r.score >= 0.84; }) || ""; }
   const f = {compEmoji: l.repEmoji||"", title: l.repTitle||l.name||"", round: m.round||"", ourName: l.repTeam||"Dark Empire", ourEmoji: l.repTeamEmoji||"",
     rivName: m.rival||"", rivEmoji: m.rivalEmoji||"", gkUs: rp.gkUs||D.us.gkAuto, gkThem: rp.gkThem||D.them.gkAuto, figura: figDefault,
-    dest: (rp.dest||[]).filter(n => allNicks.includes(n)), incidente: rp.incidente||"Ninguna", video: rp.video||replayLink(m)||""};
+    dest: (rp.dest||[]).filter(n => allNicks.includes(n)), incidente: rp.incidente||"Ninguna", video: rp.video||replayLinks(m).filter(Boolean).join(" ")||""};
   const nickOpts = (list, sel, none) => (none ? '<option value="">'+none+'</option>' : '')+list.map(n => '<option'+(n===sel?' selected':'')+'>'+esc(n)+'</option>').join("");
   const usList = [...new Set([...D.us.starters, ...Object.keys(D.us.players)])], themList = [...new Set([...D.them.starters, ...Object.keys(D.them.players)])];
   body.innerHTML = '<div class="fields">'
@@ -318,7 +320,7 @@ async function reportModal(m){
 }
 function matchModal(m){
   const d = m.date ? new Date(m.date+"T12:00:00").toLocaleDateString("es-AR",{weekday:"long",day:"numeric",month:"long"}) : "Sin fecha";
-  openModal('<div class="pview"><div class="mmeta">'+lgBadge(m.league)+(m.round?' · '+esc(m.round):'')+(m.rec?' <span class="rectag">REC</span>':'')+'</div>'
+  openModal('<div class="pview"><div class="mmeta">'+lgBadge(m.league)+(m.round?' · '+esc(m.round):'')+(recsOf(m).length?' <span class="rectag">REC</span>':'')+'</div>'
     + '<div class="mhead"><div style="min-width:0"><h2>vs '+esc(m.rival)+'</h2><div class="hint">'+esc(d.charAt(0).toUpperCase()+d.slice(1))+(m.time?' · '+esc(m.time):'')+'</div></div>'+scoreBadge(m)+'</div>'
     + '<div class="mdetail boxed">'+matchInfo(m)+'</div>'
     + '<div class="mfoot"><button type="button" class="btn" data-act="close">Cerrar</button></div></div>');
@@ -511,19 +513,35 @@ function botConfigForm(){
    y el reproductor oficial de Haxball la abre con https://www.haxball.com/replay?v=3#<esa dirección>.
    Así el link no muestra la dirección de la página. La dirección del bot se guarda en club/datos (club.replayBase). */
 function replayBase(){ const u = safeUrl(S && S.club && S.club.replayBase); return u ? u.replace(/\/+$/, "") : ""; }
-function replayLink(m){
-  const own = safeUrl(m && m.replayUrl); if(own) return own;   // link de TheHax
+function recLink(rc){
+  const own = safeUrl(rc && rc.replayUrl); if(own) return own;   // link de TheHax
   const base = replayBase();
-  if(!base || !m || !m.rec || !m.rec.id || !/\.hbr2$/i.test(m.rec.name || ".hbr2")) return "";
-  return "https://www.haxball.com/replay?v="+(m.rec.ver || 3)+"#"+base+"/r/"+encodeURIComponent(m.rec.id)+".hbr2";
+  if(!base || !rc || !rc.id || !/\.hbr2$/i.test(rc.name || ".hbr2")) return "";
+  return "https://www.haxball.com/replay?v="+(rc.ver || 3)+"#"+base+"/r/"+encodeURIComponent(rc.id)+".hbr2";
+}
+const replayLinks = m => recsOf(m).map(recLink);
+// Bytes de todas las grabaciones guardadas de un partido, en orden.
+async function loadRecs(m){
+  const out = [];
+  for(const rc of recsOf(m)){ const snap = await getDoc(doc(db,"grabaciones",rc.id)); if(!snap.exists()) throw new Error("No se encontró la grabación "+(rc.name||"")+"."); out.push(snap.data().data.toUint8Array()); }
+  return out;
+}
+// Analiza varias grabaciones y junta sus tramos en orden (cada tramo sabe de qué archivo vino).
+async function analyzeAll(list, progress){
+  const all = [];
+  for(let i = 0; i < list.length; i++){
+    const games = await analyzeReplay(list[i], {onProgress: p => progress((list.length>1 ? "archivo "+(i+1)+" de "+list.length+" · " : "")+Math.round(p*100)+"%")});
+    games.forEach(g => { g.file = i; all.push(g); });
+  }
+  return all;
 }
 // TheHax (replay.thehax.pl): API con "API-Tenant" + "API-Key". Las claves quedan en privado/discord (solo capitanes).
-async function uploadTheHax(bytes, m){
+async function uploadTheHax(bytes, m, part){
   if(!disc.thxT || !disc.thxK) throw new Error("faltan las claves de TheHax.");
   if(String.fromCharCode(...bytes.subarray(0,4))!=="HBR2") throw new Error("el archivo no es una grabación .hbr2.");
   const l = S.leagues.find(x => x.id===m.league);
   const fd = new FormData();
-  fd.append("replay[name]", ["Dark Empire vs "+(m.rival||"Rival"), l && l.name, m.round].filter(Boolean).join(" · ").slice(0,150));
+  fd.append("replay[name]", ["Dark Empire vs "+(m.rival||"Rival"), l && l.name, m.round, part ? "parte "+part : ""].filter(Boolean).join(" · ").slice(0,150));
   fd.append("replay[private]", "false");
   fd.append("replay[fileContent]", bytes.toString());
   let r; try{ r = await fetch("https://replay.thehax.pl/api/upload", {method:"POST", headers:{"API-Tenant": disc.thxT, "API-Key": disc.thxK}, body: fd}); }
@@ -535,12 +553,17 @@ async function uploadTheHax(bytes, m){
   throw new Error(det || j.message || "TheHax respondió "+r.status+".");
 }
 async function theHaxSaved(m){
-  if(busy || !m.rec) return; busy = true; setSaving(true);
+  const recs = recsOf(m).map(rc => Object.assign({}, rc)); if(busy || !recs.length) return; busy = true; setSaving(true);
+  let fail = "";
   try{
-    const snap = await getDoc(doc(db,"grabaciones",m.rec.id)); if(!snap.exists()) throw new Error("no se encontró la grabación guardada.");
-    const url = await uploadTheHax(snap.data().data.toUint8Array(), m);
+    for(let i = 0; i < recs.length; i++){ if(safeUrl(recs[i].replayUrl)) continue;
+      const snap = await getDoc(doc(db,"grabaciones",recs[i].id)); if(!snap.exists()){ fail = "no se encontró la grabación guardada."; continue; }
+      try{ recs[i].replayUrl = await uploadTheHax(snap.data().data.toUint8Array(), m, recs.length>1 ? i+1 : 0); }catch(err){ console.error(err); fail = err.message; } }
     busy = false;
-    await commit(n => { const mm = n.matches.find(x => x.id===m.id); if(mm) mm.replayUrl = url; }, "Replay subido a TheHax");
+    if(recs.some((rc,i) => rc.replayUrl !== recsOf(m)[i].replayUrl))
+      await commit(n => { const mm = n.matches.find(x => x.id===m.id); if(mm){ mm.recs = recs; mm.rec = null; mm.replayUrl = null; } }, fail ? "Se subieron algunas a TheHax" : "Replay subido a TheHax");
+    else setSaving(false);
+    if(fail) setTimeout(() => toast("No se pudo subir a TheHax: "+fail), 1800);
   }catch(err){ console.error(err); busy = false; setSaving(false); toast("No se pudo subir a TheHax: "+err.message); }
 }
 function theHaxConfigForm(){
@@ -664,9 +687,9 @@ function matchForm(m){
     + '<div class="acts"><button type="button" class="btn ghost small" id="f-nodate">Dejar sin día</button><button type="button" class="btn ghost small" id="f-notime">Dejar sin hora</button></div>'
     + '<div class="seg" role="radiogroup" aria-label="Estado"><label><input type="radio" name="st" id="st-p" value="pendiente"'+(m.status!=="jugado"?' checked':'')+'>Pendiente</label><label><input type="radio" name="st" id="st-j" value="jugado"'+(m.status==="jugado"?' checked':'')+'>Jugado</label></div>'
     + '<div class="filein"><span>Grabación del partido (.hbr2)</span>'
-    + (m.rec ? '<div class="recbox" id="recnow"><span style="color:var(--ink);font-weight:500">'+esc(m.rec.name)+' · '+kb(m.rec.size||0)+'</span><button type="button" class="btn ghost small" data-act="rec-rm">Quitar</button></div>' : '')
-    + '<input type="file" id="f-rec" accept=".hbr2,.hbr,.hbrp"><span class="hint" id="rechint">'+(m.rec?'Elegí otro archivo para reemplazarla.':'Opcional. Hasta 900 KB. Al elegirla, la página lee goles y asistencias sola.')+'</span>'
-    + (m.rec ? '<div class="acts"><button type="button" class="btn ghost small" id="an-saved">Analizar la grabación guardada</button></div>' : '')
+    + (recsOf(m).length ? '<div class="recbox" id="recnow"><span style="color:var(--ink);font-weight:500">'+recsOf(m).map(rc => esc(rc.name)+' · '+kb(rc.size||0)).join("<br>")+'</span><button type="button" class="btn ghost small" data-act="rec-rm">Quitar</button></div>' : '')
+    + '<input type="file" id="f-rec" accept=".hbr2,.hbr,.hbrp" multiple><span class="hint" id="rechint">'+(recsOf(m).length?'Elegí otros archivos para reemplazarlas.':'Opcional. Podés elegir varios archivos a la vez (si se cortó y se volvió a grabar): se analizan juntos. Hasta 900 KB cada uno.')+'</span>'
+    + (recsOf(m).length ? '<div class="acts"><button type="button" class="btn ghost small" id="an-saved">Analizar '+(recsOf(m).length>1?'las grabaciones guardadas':'la grabación guardada')+'</button></div>' : '')
     + '<div id="anout"></div></div>'
     + '<div id="resblock"'+(m.status==="jugado"?'':' hidden')+' style="display:grid;gap:12px">'
     + '<label class="dftoggle"><input type="checkbox" id="f-df"'+(m.df?' checked':'')+'><span><b>DF</b> · El rival no se presentó (3–0)</span></label>'
@@ -698,22 +721,28 @@ function matchForm(m){
   form.addEventListener("change", e => {
     if(e.target.name==="st") $("resblock").hidden = e.target.value!=="jugado";
     if(e.target.id==="f-df"){ if(!e.target.checked){ $("f-gf").value=""; $("f-gc").value=""; } syncDf(); }
-    if(e.target.id==="f-rec"){ const f=e.target.files[0], hint=$("rechint");
-      if(f && f.size>MAX_REC){ hint.textContent="Ese archivo pesa "+kb(f.size)+"; el máximo es 900 KB."; hint.className="hint warn"; e.target.value=""; }
-      else if(f){ hint.textContent="Se va a subir "+f.name+" ("+kb(f.size)+") al guardar."; hint.className="hint"; f.arrayBuffer().then(b => runAnalysis(new Uint8Array(b))); } }
+    if(e.target.id==="f-rec"){ const fs = chosenFiles(), hint=$("rechint"), big = fs.find(f => f.size>MAX_REC);
+      if(big){ hint.textContent=big.name+" pesa "+kb(big.size)+"; el máximo es 900 KB por archivo."; hint.className="hint warn"; e.target.value=""; }
+      else if(fs.length>MAX_RECS){ hint.textContent="Elegí hasta "+MAX_RECS+" archivos."; hint.className="hint warn"; e.target.value=""; }
+      else if(fs.length){ hint.innerHTML = (fs.length>1 ? "Se van a subir "+fs.length+" archivos al guardar, en este orden:<br>"+fs.map((f,i) => (i+1)+". "+esc(f.name)+" ("+kb(f.size)+")").join("<br>") : "Se va a subir "+esc(fs[0].name)+" ("+kb(fs[0].size)+") al guardar."); hint.className="hint";
+        Promise.all(fs.map(f => f.arrayBuffer())).then(bs => runAnalysis(bs.map(b => new Uint8Array(b)))); } }
     tally(); });
   form.addEventListener("input", e => { const t=e.target;
     if(t.id && /^(g|a|ps|pp)-/.test(t.id) && +t.value>0){ const cb=$("pl-"+t.id.replace(/^(g|a|ps|pp)-/,"")); if(cb) cb.checked=true; }
     if(t.name==="mvp"){ const c2=$("pl-"+t.value); if(c2) c2.checked=true; }
     tally(); });
+  // Archivos elegidos, ordenados por nombre (Haxball los nombra con fecha y hora, así quedan en orden).
+  const chosenFiles = () => [...($("f-rec").files || [])].sort((a,b) => a.name.localeCompare(b.name, undefined, {numeric:true}));
   /* --- analizador de la grabación --- */
   const aliasesToSave = {};   // playerId -> [nicks nuevos para su memoria]
+  let an_files = 1;
   let an = null;              // {games, inc:[bool], team:[1|2], sure:[bool], map:{nick: playerId|"__none"|""}, kind:{nick: match}}
-  async function runAnalysis(bytes){
+  async function runAnalysis(list){
     const out = $("anout"); if(!out) return;
-    out.innerHTML = '<div class="anbox"><b>Analizando la grabación…</b> <span id="anprog">0%</span><div class="hint">La página reproduce el partido por dentro. Tarda unos segundos.</div></div>';
+    out.innerHTML = '<div class="anbox"><b>Analizando '+(list.length>1?'las grabaciones':'la grabación')+'…</b> <span id="anprog">0%</span><div class="hint">La página reproduce el partido por dentro. Tarda unos segundos'+(list.length>1?' por archivo':'')+'.</div></div>';
     try{
-      const games = await analyzeReplay(bytes, {onProgress: p => { const e=$("anprog"); if(e) e.textContent = Math.round(p*100)+"%"; }});
+      const games = await analyzeAll(list, txt => { const e=$("anprog"); if(e) e.textContent = txt; });
+      an_files = list.length;
       if(!$("anout")) return;
       if(!games.length){ $("anout").innerHTML = '<div class="anbox"><div class="hint warn">No encontré ningún partido jugado en esa grabación.</div></div>'; return; }
       an = {games, inc: games.map(g => g.ticks >= 3600 || g.goals.length > 0), team: [], sure: [], map:{}, kind:{}, existing: formHasData() && !$("f-df").checked};
@@ -761,7 +790,7 @@ function matchForm(m){
     const opts = sel => '<option value="">¿Quién es?</option>'+roster.map(p => '<option value="'+esc(p.id)+'"'+(sel===p.id?' selected':'')+'>'+esc(p.name)+'</option>').join("")+'<option value="__none"'+(sel==="__none"?' selected':'')+'>No es del club</option>';
     let h = '<div class="anbox"><b>Grabación analizada</b>' + (an.existing ? '<div id="andiff-slot"></div>' : '');
     h += '<div class="anparts">'+an.games.map((g,i) => '<div class="anpart'+(an.inc[i]?'':' off')+'">'
-        + '<label class="anchk"><input type="checkbox" class="an-inc" data-i="'+i+'"'+(an.inc[i]?' checked':'')+'> '+(an.games.length>1 ? (i+1)+'º tramo' : 'Partido')+' · '+fmtT(g.ticks/60)+'</label>'
+        + '<label class="anchk"><input type="checkbox" class="an-inc" data-i="'+i+'"'+(an.inc[i]?' checked':'')+'> '+(an_files>1 ? 'Archivo '+(g.file+1)+' · ' : '')+(an.games.length>1 ? (i+1)+'º tramo' : 'Partido')+' · '+fmtT(g.ticks/60)+'</label>'
         + '<span class="anscore"><span class="anteam red">Rojo '+g.red+'</span> – <span class="anteam blue">'+g.blue+' Azul</span></span>'
         + '<span class="anrow">Somos <span class="seg small"><label><input type="radio" name="an-team-'+i+'" data-i="'+i+'" value="1"'+(an.team[i]===1?' checked':'')+'>Rojo</label><label><input type="radio" name="an-team-'+i+'" data-i="'+i+'" value="2"'+(an.team[i]===2?' checked':'')+'>Azul</label></span>'
         + (an.sure[i] ? '' : '<span class="hint warn">Elegí el color</span>')+'</span></div>').join("")+'</div>';
@@ -878,21 +907,21 @@ function matchForm(m){
     if(e.target.id==="an-apply"){ applyAnalysis(); return; }
     if(e.target.id==="an-accept"){ acceptChanges(); return; }
     if(e.target.id==="an-reject"){ $("anout").innerHTML = '<div class="anbox"><b>No se cambió nada.</b><div class="hint">Los datos del partido quedan como estaban.</div></div>'; return; }
-    if(e.target.id==="an-saved" && m.rec){ e.target.disabled = true;
-      try{ const snap = await getDoc(doc(db,"grabaciones",m.rec.id)); if(!snap.exists()) throw new Error("No se encontró la grabación guardada."); runAnalysis(snap.data().data.toUint8Array()); }
+    if(e.target.id==="an-saved" && recsOf(m).length){ e.target.disabled = true;
+      try{ runAnalysis(await loadRecs(m)); }
       catch(err){ toast(err.message || "No se pudo leer la grabación guardada."); }
       e.target.disabled = false; }
   });
-  form.addEventListener("click", e => { if(e.target.closest('[data-act="rec-rm"]')){ removeRec = true; $("recnow").remove(); $("rechint").textContent = "La grabación se va a quitar al guardar."; } });
+  form.addEventListener("click", e => { if(e.target.closest('[data-act="rec-rm"]')){ removeRec = true; $("recnow").remove(); $("rechint").textContent = "Las grabaciones se van a quitar al guardar."; } });
   tally();
   onDelete = async () => {
     const ok = await commit(n => { n.matches = n.matches.filter(x => x.id!==m.id); }, "Partido borrado");
-    if(ok && m.rec) deleteDoc(doc(db,"grabaciones",m.rec.id)).catch(()=>{});
+    if(ok) recsOf(m).forEach(rc => deleteDoc(doc(db,"grabaciones",rc.id)).catch(()=>{}));
   };
   form.addEventListener("submit", async e => { e.preventDefault(); if(busy) return;
     const st = form.querySelector('input[name="st"]:checked').value;
     const nm = {id:m.id, league:$("f-league").value, round:$("f-round").value.trim(), rival:$("f-rival").value.trim(),
-      date:$("f-date").value, time:$("f-time").value, notes:$("f-notes").value.trim(), status:st, rec: removeRec ? null : (m.rec||null), replayUrl: removeRec ? null : (m.replayUrl||null)};
+      date:$("f-date").value, time:$("f-time").value, notes:$("f-notes").value.trim(), status:st, recs: removeRec ? [] : recsOf(m), rec: null, replayUrl: null};
     if(!nm.rival){ $("f-rival").focus(); return; }
     nm.df = st==="jugado" && $("f-df").checked;
     if(nm.df){ nm.gf = 3; nm.gc = 0; nm.lineup = []; nm.mvp = null; }
@@ -907,19 +936,22 @@ function matchForm(m){
         if($("pl-"+id).checked || g || a){ const row={p:id,g,a}; if(pa){ row.ps=ps; row.pa=pa; } nm.lineup.push(row); } });
       const mv = form.querySelector('input[name="mvp"]:checked'); nm.mvp = mv ? mv.value : null;
     } else { nm.lineup = m.lineup || []; nm.mvp = m.mvp || null; nm.gf = m.gf ?? null; nm.gc = m.gc ?? null; }
-    const file = $("f-rec").files[0];
-    const oldRec = m.rec; let thxFail = "";
-    if(file){
+    const files = chosenFiles();
+    const oldRecs = recsOf(m); let thxFail = "";
+    if(files.length){
       busy = true; setSaving(true);
+      const made = [];
       try{
-        const buf = new Uint8Array(await file.arrayBuffer());
-        const recId = uid();
-        await setDoc(doc(db,"grabaciones",recId), {data: Bytes.fromUint8Array(buf), name: file.name.slice(0,80), size: buf.length, match: m.id});
-        nm.rec = {id: recId, name: file.name.slice(0,80), size: buf.length};
-        if(String.fromCharCode(...buf.subarray(0,4))==="HBR2") nm.rec.ver = ((buf[4]<<24 | buf[5]<<16 | buf[6]<<8 | buf[7]) >>> 0) || 3;
-        nm.replayUrl = null;
-        if(disc.thxK){ try{ nm.replayUrl = await uploadTheHax(buf, nm); } catch(err){ console.error(err); thxFail = err.message; } }
-      }catch(err){ console.error(err); busy=false; setSaving(false); toast(errMsg(err, "No se pudo subir la grabación.")); return; }
+        for(let k = 0; k < files.length; k++){ const file = files[k];
+          const buf = new Uint8Array(await file.arrayBuffer());
+          const rc = {id: uid(), name: file.name.slice(0,80), size: buf.length, replayUrl: null};
+          if(String.fromCharCode(...buf.subarray(0,4))==="HBR2") rc.ver = ((buf[4]<<24 | buf[5]<<16 | buf[6]<<8 | buf[7]) >>> 0) || 3;
+          await setDoc(doc(db,"grabaciones",rc.id), {data: Bytes.fromUint8Array(buf), name: rc.name, size: buf.length, match: m.id});
+          made.push(rc);
+          if(disc.thxK){ try{ rc.replayUrl = await uploadTheHax(buf, nm, files.length>1 ? k+1 : 0); } catch(err){ console.error(err); thxFail = err.message; } }
+        }
+        nm.recs = made;
+      }catch(err){ console.error(err); made.forEach(rc => deleteDoc(doc(db,"grabaciones",rc.id)).catch(()=>{})); busy=false; setSaving(false); toast(errMsg(err, "No se pudo subir la grabación.")); return; }
       busy = false;
     }
     const ok = await commit(n => { const i=n.matches.findIndex(x => x.id===nm.id); if(i<0) n.matches.push(nm); else n.matches[i]=nm;
@@ -928,8 +960,9 @@ function matchForm(m){
           p.aliases = (p.aliases||[]).concat(aliasesToSave[pid].filter(a => !have.has(String(a).toLowerCase()))).slice(-30); } },
       isNew ? "Partido agregado al fixture" : (nm.df ? "Guardado como DF (3–0)" : st==="jugado" ? "Resultado guardado" : "Partido actualizado"));
     if(ok && thxFail) setTimeout(() => toast("Se guardó, pero no se pudo subir a TheHax: "+thxFail), 1800);
-    if(ok && oldRec && (!nm.rec || nm.rec.id!==oldRec.id)) deleteDoc(doc(db,"grabaciones",oldRec.id)).catch(()=>{});
-    if(!ok && file && nm.rec) deleteDoc(doc(db,"grabaciones",nm.rec.id)).catch(()=>{});
+    const keep = new Set(nm.recs.map(rc => rc.id));
+    if(ok) oldRecs.filter(rc => !keep.has(rc.id)).forEach(rc => deleteDoc(doc(db,"grabaciones",rc.id)).catch(()=>{}));
+    if(!ok && files.length) nm.recs.forEach(rc => deleteDoc(doc(db,"grabaciones",rc.id)).catch(()=>{}));
   });
 }
 function playerView(p){
@@ -1017,10 +1050,11 @@ function clubForm(){
 }
 
 /* ---------- grabaciones ---------- */
-async function downloadRec(m){
+async function downloadRec(m, i){
   try{
+    const rc = recsOf(m)[i||0]; if(!rc) return;
     toast("Descargando grabación…");
-    const snap = await getDoc(doc(db,"grabaciones",m.rec.id));
+    const snap = await getDoc(doc(db,"grabaciones",rc.id));
     if(!snap.exists()){ toast("No se encontró la grabación."); return; }
     const d = snap.data(), blob = new Blob([d.data.toUint8Array()], {type:"application/octet-stream"});
     const safe = s => String(s||"").replace(/[^\w\-]+/g,"_").replace(/^_+|_+$/g,"");
@@ -1072,7 +1106,7 @@ document.addEventListener("click", e => {
   if(a==="m-report"){ const m=S.matches.find(x => x.id===id); if(m && canWrite) reportModal(m); return; }
   if(a==="m-view"){ const m=S.matches.find(x => x.id===id); if(m) matchModal(m); return; }
   if(a==="m-open"){ ui.open = ui.open===id ? null : id; render(); return; }
-  if(a==="rec-dl"){ const m = S.matches.find(x => x.id===id); if(m && m.rec) downloadRec(m); return; }
+  if(a==="rec-dl"){ const m = S.matches.find(x => x.id===id); if(m && recsOf(m).length) downloadRec(m, +(el.dataset.i||0)); return; }
   if(a==="p-view"){ const p=P(id); if(p) playerView(p); return; }
   if(a==="login"){ login(); return; }
   if(a==="logout"){ signOut(auth); return; }
