@@ -26,9 +26,9 @@ let loadError = null;
 let canWrite = false, user = null, busy = false;
 const disc = {hook:"", msgId:"", last:"", loaded:false, gh:"", chan:"", emojis:"✅ 🟡 ❌", daySent:"", thxT:"", thxK:""};
 const ui = {tab:"partidos", league:"all", sort:"g", open:null, cal: todayStr().slice(0,7)};
-ui.leagues = []; ui.groups = []; ui.statMode = "liga"; ui.fOpen = false;   // filtros: vacío = todas
-try{ const sv = JSON.parse(localStorage.getItem("hx_ui") || "null"); if(sv){ ui.leagues = Array.isArray(sv.leagues) ? sv.leagues : []; ui.groups = Array.isArray(sv.groups) ? sv.groups : []; ui.statMode = sv.statMode==="grupo" ? "grupo" : "liga"; ui.sort = sv.sort || "g"; } }catch(e){}
-function saveUi(){ try{ localStorage.setItem("hx_ui", JSON.stringify({leagues:ui.leagues, groups:ui.groups, statMode:ui.statMode, sort:ui.sort})); }catch(e){} }
+ui.leagues = []; ui.groups = []; ui.statMode = "liga"; ui.fOpen = false; ui.month = "";   // month: "" = todo, "AAAA-MM" = ese mes   // filtros: vacío = todas
+try{ const sv = JSON.parse(localStorage.getItem("hx_ui") || "null"); if(sv){ ui.leagues = Array.isArray(sv.leagues) ? sv.leagues : []; ui.groups = Array.isArray(sv.groups) ? sv.groups : []; ui.statMode = sv.statMode==="grupo" ? "grupo" : "liga"; ui.sort = sv.sort || "g"; ui.month = /^\d{4}-\d{2}$/.test(sv.month||"") ? sv.month : ""; } }catch(e){}
+function saveUi(){ try{ localStorage.setItem("hx_ui", JSON.stringify({leagues:ui.leagues, groups:ui.groups, statMode:ui.statMode, sort:ui.sort, month:ui.month})); }catch(e){} }
 function fromHash(){ const h = location.hash.slice(1); if(TABS.some(t => t[0]===h)) ui.tab = h; }
 fromHash();
 
@@ -361,13 +361,24 @@ function vCalendar(){
   h += '<div class="legend"><span><i class="strip G"></i>Ganado</span><span><i class="strip E"></i>Empate</span><span><i class="strip P"></i>Perdido</span><span><i class="strip DF"></i>DF</span><span><i class="strip PEND"></i>Programado</span><span class="hint">El borde izquierdo tiene el color de la liga.</span></div>';
   return h;
 }
+// Filtro de estadísticas por mes: solo los meses que tienen partidos jugados.
+const MESES = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+function monthFilter(){
+  const ms = [...new Set(S.matches.filter(m => m.status==="jugado" && /^\d{4}-\d{2}/.test(m.date||"")).map(m => m.date.slice(0,7)))].sort().reverse();
+  if(ui.month && !ms.includes(ui.month)) ms.unshift(ui.month);
+  if(!ms.length) return "";
+  const years = new Set(ms.map(x => x.slice(0,4)));
+  const name = x => MESES[+x.slice(5,7)-1] + (years.size>1 ? " "+x.slice(0,4) : "");
+  return '<label class="mfilt">Mes: <select id="flt-month" aria-label="Filtrar estadísticas por mes"><option value="">Todo el tiempo</option>'
+    + ms.map(x => '<option value="'+x+'"'+(x===ui.month?' selected':'')+'>'+name(x)+'</option>').join("")+'</select></label>';
+}
 function vStats(){
-  const t = stats(S.matches.filter(inStats));
+  const t = stats(S.matches.filter(m => inStats(m) && (!ui.month || (m.date||"").slice(0,7)===ui.month)));
   const rows = S.players.map(p => t[p.id]).filter(s => P(s.id).active!==false || s.pj>0);
   const k = ui.sort, val = (s) => k==="ga" ? s.g+s.a : k==="pp" ? (s.pa ? s.ps/s.pa : -1) : k==="ppm" ? (s.pm ? s.ps/s.pm : -1) : k==="avg" ? (s.pj ? s.g/s.pj : -1) : k==="avga" ? (s.pj ? (s.g+s.a)/s.pj : -1) : s[k];
   rows.sort((a,b) => k==="name" ? P(a.id).name.localeCompare(P(b.id).name)
     : (val(b)-val(a) || (b.g+b.a)-(a.g+a.a) || P(a.id).name.localeCompare(P(b.id).name)));
-  let h = '<div class="bar">'+leagueChips(true)+'</div>';
+  let h = '<div class="bar">'+leagueChips(true)+monthFilter()+'</div>';
   if(!S.players.length) return h + '<div class="empty">'+(canWrite?'Agregá jugadores en <a href="#plantel">Plantel</a> y cargá resultados para ver las estadísticas.':'Todavía no hay jugadores cargados.')+'</div>';
   function top(f,label){ let best=0; rows.forEach(s => { best=Math.max(best,f(s)); });
     const ties = best ? rows.filter(s => f(s)===best).map(s => P(s.id).name) : [];
@@ -1134,6 +1145,7 @@ document.addEventListener("change", e => {
   if(t.classList.contains("flt-l")){ ui.leagues = [...document.querySelectorAll(".flt-l:checked")].map(x => x.value); saveUi(); render(); }
   else if(t.classList.contains("flt-g")){ ui.groups = [...document.querySelectorAll(".flt-g:checked")].map(x => x.value); saveUi(); render(); }
   else if(t.name==="flt-mode"){ ui.statMode = t.value; saveUi(); render(); }
+  else if(t.id==="flt-month"){ ui.month = t.value; saveUi(); render(); }
 });
 // Cerrar el filtro al tocar fuera de él.
 document.addEventListener("pointerdown", e => { if(ui.fOpen && !e.target.closest(".fwrap") && !e.target.closest(".overlay")){ ui.fOpen = false; render(); } });
