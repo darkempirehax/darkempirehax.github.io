@@ -16,6 +16,10 @@ const commands = [
   { name: "1v1", description: "Mano a mano entre dos jugadores, con relato", options: [jugador("jugador1", "Primer jugador (vacío = al azar)"), jugador("jugador2", "Segundo jugador (vacío = al azar)")] },
   { name: "dt", description: "Charla técnica de Roncaglia, Langodni o Papillo" },
   { name: "horoscopo", description: "Horóscopo haxballero del día", options: [jugador("jugador", "Jugador del plantel (vacío = al azar)")] },
+  { name: "estadisticas", description: "Estadísticas de un jugador (o comparación entre dos)", options: [
+    { ...jugador("jugador", "Jugador del plantel"), required: true },
+    jugador("jugador2", "Otro jugador para comparar (opcional)"),
+  ] },
   { name: "goleadores", description: "Top 5 de goleadores del club" },
   { name: "asistidores", description: "Top 5 de asistidores del club" },
   { name: "miembros", description: "Lista etiquetando a todos los que tienen un rol (cuerpo técnico)", dm_permission: false, options: [
