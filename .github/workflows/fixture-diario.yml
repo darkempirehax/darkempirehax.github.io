@@ -1,10 +1,7 @@
 name: Fixture del día en Discord
 
 on:
-  schedule:
-    # Todos los días a las 11:57 de Argentina (14:57 UTC). GitHub suele demorar
-    # unos minutos, así que el mensaje llega alrededor de las 12:00.
-    - cron: "57 14 * * *"
+  
   workflow_dispatch:
     inputs:
       fecha:
