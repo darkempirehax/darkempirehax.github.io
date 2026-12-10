@@ -1,6 +1,9 @@
 // Arma el texto del mensaje "CALENDARIO DE PARTIDOS OFICIALES" para Discord.
 // Lo usan la página (al guardar cambios) y la tarea diaria de GitHub, así los dos
-// generan exactamente el mismo mensaje. Muestra desde hoy hasta el último día con partido.
+// generan exactamente el mismo mensaje. Muestra una semana (hoy y los 6 días siguientes);
+// si hay partidos programados más adelante, al final avisa cuántos y deja el link a la página.
+const SEMANA = 7;
+const WEB = "https://darkempirehax.github.io/#calendario";
 
 const DIAS = ["LUNES", "MARTES", "MIERCOLES", "JUEVES", "VIERNES", "SABADO", "DOMINGO"];
 const DAY = 86400000;
@@ -31,9 +34,10 @@ export function renderCalendario(data, hoy) {
   const vs = m => `${liga(m.league)} VS ${limpio(m.rival)}${ronda(m)}`;
   const porJugar = matches.filter(m => m.status !== "jugado");
   const out = ["**`CALENDARIO DE PARTIDOS OFICIALES:`**", ""];
-  // Desde hoy hasta el último día con un partido programado.
-  const ultimo = porJugar.map(m => m.date || "").filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= hoy).sort().pop() || hoy;
-  for (const dia of dias(hoy, ultimo)) {
+  // Una semana completa: hoy y los 6 días siguientes (si hoy es jueves, hasta el miércoles).
+  const semana = dias(hoy, new Date(Date.parse(hoy + "T00:00:00Z") + (SEMANA - 1) * DAY).toISOString().slice(0, 10));
+  const fin = semana[semana.length - 1].iso;
+  for (const dia of semana) {
     const ms = porJugar.filter(m => m.date === dia.iso).sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99"));
     out.push("`" + dia.nombre + " " + dia.corto + "`");
     out.push(ms.length ? ms.map(m => hora(m.time) + " " + vs(m)).join("\n") : "-");
@@ -42,6 +46,8 @@ export function renderCalendario(data, hoy) {
   const pend = porJugar.filter(m => !m.date).sort((a, b) => vs(a).localeCompare(vs(b)));
   out.push("`PENDIENTES:`");
   out.push(pend.length ? pend.map(vs).join("\n") : "-");
+  const despues = porJugar.filter(m => /^\d{4}-\d{2}-\d{2}$/.test(m.date || "") && m.date > fin).length;
+  if (despues) out.push("", `\`+${despues} ${despues === 1 ? "PARTIDO PROGRAMADO" : "PARTIDOS PROGRAMADOS"} MÁS ADELANTE\` · Ver todos en la web: <${WEB}>`);
   let txt = out.join("\n");
   if (txt.length > 1990) txt = txt.slice(0, 1985) + "\n…";
   return txt;
